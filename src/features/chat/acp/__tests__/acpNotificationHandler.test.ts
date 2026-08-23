@@ -2702,4 +2702,73 @@ describe("acpNotificationHandler", () => {
       expect(readCost()).toBeNull();
     });
   });
+
+  describe("replay tool-result clamp", () => {
+    const giantResult = `BEGIN ${"x".repeat(200 * 1024)} END`;
+
+    function completedUpdate(text: string) {
+      return {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "tool-1",
+        status: "completed",
+        content: [
+          {
+            type: "content",
+            content: { type: "text", text },
+          },
+        ],
+      };
+    }
+
+    it("clamps an oversized replayed tool result in the replay buffer", async () => {
+      markSessionReplayLoading();
+
+      await handleSessionNotification({
+        sessionId: "acp-session",
+        update: {
+          sessionUpdate: "tool_call",
+          toolCallId: "tool-1",
+          title: "shell",
+        },
+      } as never);
+      await handleSessionNotification({
+        sessionId: "acp-session",
+        update: completedUpdate(giantResult),
+      } as never);
+
+      const buffered = getReplayMessage();
+      const response = buffered?.content.find(
+        (block) => block.type === "toolResponse",
+      ) as { type: "toolResponse"; result: string } | undefined;
+      expect(response).toBeDefined();
+      expect(response?.result.startsWith("BEGIN")).toBe(true);
+      expect(response?.result.endsWith("END")).toBe(true);
+      expect(response?.result).toContain("replayed tool output truncated");
+      expect(response?.result.length).toBeLessThan(giantResult.length / 2);
+    });
+
+    it("keeps an oversized LIVE tool result verbatim", async () => {
+      registerPreparedSession("acp-session", "goose", "/Users/aharvard");
+
+      await handleSessionNotification({
+        sessionId: "acp-session",
+        update: {
+          sessionUpdate: "tool_call",
+          toolCallId: "tool-1",
+          title: "shell",
+        },
+      } as never);
+      await handleSessionNotification({
+        sessionId: "acp-session",
+        update: completedUpdate(giantResult),
+      } as never);
+
+      const [liveMessage] =
+        useChatStore.getState().messagesBySession["acp-session"];
+      const response = liveMessage?.content.find(
+        (block) => block.type === "toolResponse",
+      ) as { type: "toolResponse"; result: string } | undefined;
+      expect(response?.result).toBe(giantResult);
+    });
+  });
 });

@@ -52,6 +52,7 @@ import {
   getReplayUserMetadata,
 } from "@/shared/api/acpReplayMetadata";
 import { handleSessionInfoUpdate } from "./acpSessionInfoUpdate";
+import { clampReplayToolResultText } from "@/features/chat/lib/replayToolResultClamp";
 import {
   getToolCallIdentity,
   getToolChainSummary,
@@ -530,7 +531,12 @@ function handleReplay(sessionId: string, update: SessionUpdate): void {
               } as ToolRequestContent;
             }
           }
-          const resultText = extractToolResultText(update);
+          // Replay-only clamp: giant historical tool outputs are what push
+          // the WebContent process OOM when a ~2k-message session rehydrates.
+          // The live branch below keeps this turn's full result.
+          const resultText = clampReplayToolResultText(
+            extractToolResultText(update),
+          );
           msg.content.push({
             type: "toolResponse",
             id: update.toolCallId,
