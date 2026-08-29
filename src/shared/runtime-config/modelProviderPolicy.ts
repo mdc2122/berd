@@ -48,8 +48,10 @@ function defaultManagedProviderId(goose: RuntimeGooseConfig): string {
  * - `null` means policy is unrestricted; the caller must preserve its values.
  * - Allowed providers and all of their upstream-discovered models stay selected.
  * - Disallowed/missing providers move to the runtime default provider.
- * - Existing model selections survive provider migration. A missing model uses
- *   the configured default, whose inventory entry is recommendation metadata.
+ * - Existing model selections survive provider migration only when the
+ *   migration target declares them (curated metadata or validated upstream
+ *   inventory). Foreign ids fall back to the configured default, whose
+ *   inventory entry is recommendation metadata.
  */
 export function resolveManagedGooseProviderSelection(
   config: Pick<RuntimeConfig, "goose">,
@@ -65,9 +67,36 @@ export function resolveManagedGooseProviderSelection(
     (provider) => provider.id === selection.providerId,
   )?.id;
   const providerId = configuredProviderId ?? defaultManagedProviderId(goose);
-  let modelId =
-    normalizeConcreteModelId(selection.modelId) ??
-    normalizeConcreteModelId(goose.defaultModelId);
+  const selectionModelId = normalizeConcreteModelId(selection.modelId);
+  const defaultModelId = normalizeConcreteModelId(goose.defaultModelId);
+
+  // Model ids are provider-scoped. Preserve the selected model only when the
+  // provider stays selected, or when the migration target declares it
+  // (curated metadata or validated upstream inventory). Otherwise fall back
+  // to the configured default: carrying a foreign model id into the default
+  // provider persists unusable goose defaults (e.g. cursor-acp +
+  // zai-glm53flash-max, which cursor-agent rejects with "Invalid model
+  // value", surfacing as "Provider not set" on every subsequent session).
+  let modelId: string | undefined;
+  if (configuredProviderId != null) {
+    modelId = selectionModelId ?? defaultModelId;
+  } else {
+    const targetProvider = goose.modelProviders.find(
+      (provider) => provider.id === providerId,
+    );
+    const modelDeclaredForTarget =
+      selectionModelId != null &&
+      (targetProvider?.models.some((model) => model.id === selectionModelId) ??
+        false);
+    const modelValidatedForTarget =
+      selectionModelId != null &&
+      context.targetInventoryValidated === true &&
+      (context.targetModelIds?.has(selectionModelId) ?? false);
+    modelId =
+      modelDeclaredForTarget || modelValidatedForTarget
+        ? selectionModelId
+        : defaultModelId;
+  }
 
   if (
     providerId === DATABRICKS_V2_PROVIDER_ID &&

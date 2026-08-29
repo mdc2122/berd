@@ -58,6 +58,19 @@ describe("resolveManagedGooseProviderSelection", () => {
     ).toEqual({ providerId: "databricks_v2", modelId: "shared-model" });
   });
 
+  it("drops a foreign model id when the migration target does not declare it", () => {
+    // Regression: a disallowed provider with a model id that belongs to
+    // another provider (e.g. cursor-acp allowlist + zai-glm53flash-max)
+    // must not carry that id into the runtime default provider; it would
+    // persist unusable goose defaults and break every session.
+    expect(
+      resolveManagedGooseProviderSelection(managedConfig, {
+        providerId: "custom_cliproxy_zai_glm53flash",
+        modelId: "zai-glm53flash-max",
+      }),
+    ).toEqual({ providerId: "databricks_v2", modelId: "goose-gpt-5-5" });
+  });
+
   it("repairs the legacy Goose model sentinel without live inventory", () => {
     expect(
       resolveManagedGooseProviderSelection(managedConfig, {
