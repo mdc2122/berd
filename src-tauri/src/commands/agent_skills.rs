@@ -105,11 +105,7 @@ fn find_git_root(start_dir: &Path) -> Option<PathBuf> {
         if check_dir.join(".git").exists() {
             return Some(check_dir.to_path_buf());
         }
-        if let Some(parent) = check_dir.parent() {
-            check_dir = parent;
-        } else {
-            return None;
-        }
+        check_dir = check_dir.parent()?;
     }
 }
 
